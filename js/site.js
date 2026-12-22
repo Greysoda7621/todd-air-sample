@@ -150,3 +150,65 @@ form?.addEventListener('submit', async (e) => {
   };
   tell(); setInterval(tell, 60000);
 })();
+
+// The "explain" look: the furnace starts up one step at a time. Tap a number to stop on that step.
+(() => {
+  const tour = document.querySelector('.tour'); if (!tour) return;
+  const tell = tour.querySelector('.tell'), steps = JSON.parse(tell.dataset.steps), done = JSON.parse(tell.dataset.done);
+  const words = tell.querySelector('.words'), go = tell.querySelector('.go'), stops = tell.querySelector('.stops'), pins = [...tour.querySelectorAll('.pin')];
+  const trouble = document.querySelector('[name=trouble]'), system = document.querySelector('[name=system]');
+  let at = 0, timer, touched = false;
+  const say = (h, p) => { words.querySelector('h2').textContent = h; words.querySelector('p').textContent = p; };
+  const show = (n) => {
+    at = n; tour.dataset.at = n; tour.classList.toggle('all', n > steps.length);
+    pins.forEach((b, i) => { b.classList.toggle('lit', i < n); b.setAttribute('aria-pressed', i + 1 === n); });
+    const s = steps[n - 1];
+    s ? say(s.name, s.does) : say(...done);
+    stops.hidden = !s;
+  };
+  const halt = () => { clearTimeout(timer); go.textContent = at > steps.length ? 'Watch it again' : at ? 'Keep going' : 'Start it up'; };
+  const run = () => {
+    show(at + 1);
+    if (at > steps.length) return halt();
+    go.textContent = 'Pause'; timer = setTimeout(() => { timer = 0; run(); }, 3600);
+  };
+  go.addEventListener('click', () => {
+    touched = true;
+    if (go.textContent === 'Pause') return halt();
+    if (at > steps.length) at = 0;
+    run();
+  });
+  pins.forEach((b) => b.addEventListener('click', () => { touched = true; show(+b.dataset.pin); halt(); }));
+  stops.addEventListener('click', () => {
+    touched = true; halt(); system.selectedIndex = 0;
+    const i = [...trouble.options].findIndex((o) => o.text === steps[at - 1].fail); if (i >= 0) trouble.selectedIndex = i;
+  });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;   // it waits for a tap instead
+  new IntersectionObserver((seen, io) => {
+    if (!seen.some((e) => e.isIntersecting)) return;
+    io.disconnect(); setTimeout(() => { if (!touched) run(); }, 1400);
+  }, { threshold: .6 }).observe(tour.querySelector('.pic-box'));
+})();
+
+// "Open now" sign on Maryland time. `data-hours` runs Sunday to Saturday, with null for a closed day.
+(() => {
+  const sign = document.querySelector('.open-now'); if (!sign) return;
+  const hours = JSON.parse(sign.dataset.hours), clock = (h) => `${h % 12 || 12}${h % 1 ? ':30' : ''}${h < 12 ? 'am' : 'pm'}`;
+  const tell = () => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+    const day = hours[['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)], h = +p.hour + p.minute / 60, open = !!day && h >= day[0] && h < day[1];
+    const holiday = ['12/24', '12/25', '12/31', '1/1'].includes(`${p.month}/${p.day}`);
+    sign.classList.toggle('yes', open && !holiday);
+    sign.textContent = holiday ? 'Holiday hours can be different, so call to check.' : open ? `Open now, until ${clock(day[1])} today.` : sign.dataset.closed;
+    sign.hidden = false;
+  };
+  tell(); setInterval(tell, 60000);
+})();
+
+// Tap what the house is doing and the request form fills itself in.
+document.querySelectorAll('.tell-us').forEach((b) => b.addEventListener('click', () => {
+  const form = document.getElementById('book');
+  for (const k of ['system', 'trouble']) { const o = [...form.elements[k].options].find((x) => x.text === b.dataset[k]); if (o) o.selected = true; }
+  form.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  form.elements.name.focus({ preventScroll: true });
+}));
