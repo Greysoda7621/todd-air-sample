@@ -1,4 +1,7 @@
 document.querySelectorAll('.menu nav a').forEach((a) => a.addEventListener('click', () => a.closest('details').removeAttribute('open')));
+const menu = document.querySelector('.menu');   // a tap outside or the Escape key closes it too
+document.addEventListener('click', (e) => { if (!menu.contains(e.target)) menu.open = false; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.firstElementChild.focus(); } });
 
 const form = document.querySelector('form#book');
 form?.addEventListener('submit', async (e) => {
@@ -25,6 +28,12 @@ form?.addEventListener('submit', async (e) => {
     if (first(kind)) fetch(taps + '/tap', { method: 'POST', mode: 'no-cors', keepalive: true, body: JSON.stringify({ site, kind }) }).catch(() => {});
   });
 })();
+// Days when the usual hours may not apply (US holidays), on Maryland time. `ahead` is how many days from now.
+const isHoliday = (ahead = 0) => {
+  const [w, md] = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'numeric', day: 'numeric' }).format(Date.now() + ahead * 864e5).split(', '), [m, d] = md.split('/').map(Number);
+  return ['1/1', '7/4', '12/24', '12/25', '12/31'].includes(md) || (w === 'Mon' && ((m === 5 && d > 24) || (m === 9 && d < 8))) || (w === 'Thu' && m === 11 && d > 21 && d < 29);
+};
+
 // Turn the dial (drag, arrow keys or the + and - buttons) and the house wakes up.
 (() => {
   const box = document.querySelector('.thermo'); if (!box) return;
@@ -141,8 +150,8 @@ form?.addEventListener('submit', async (e) => {
   const tell = () => {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
     const d = names.indexOf(p.weekday), h = +p.hour + p.minute / 60, [a, b] = days[d], open = h >= a && h < b;
-    sign.classList.toggle('open', open);
-    sign.textContent = open ? `Open now, until ${clock(b)}.` : h < a ? `Closed right now. We open at ${clock(a)}.` : `Closed right now. We open tomorrow at ${clock(days[(d + 1) % 7][0])}.`;
+    sign.classList.toggle('open', open && !isHoliday());
+    sign.textContent = isHoliday() ? 'Holiday hours can be different, so call to check.' : open ? `Open now, until ${clock(b)}.` : h < a ? `Closed right now. We open at ${clock(a)}.` : isHoliday(1) ? 'Closed right now. Tomorrow’s a holiday, so call to check our hours.' : `Closed right now. We open tomorrow at ${clock(days[(d + 1) % 7][0])}.`;
     document.querySelectorAll('.week li').forEach((li) => {
       const today = +li.dataset.day === d; li.classList.toggle('today', today); li.querySelector('u')?.remove();
       if (today && h >= 6 && h <= 23) { const u = document.createElement('u'); u.style.left = (h - 6) / 17 * 100 + '%'; li.querySelector('.lane').append(u); }
@@ -195,9 +204,9 @@ form?.addEventListener('submit', async (e) => {
   const sign = document.querySelector('.open-now'); if (!sign) return;
   const hours = JSON.parse(sign.dataset.hours), clock = (h) => `${h % 12 || 12}${h % 1 ? ':30' : ''}${h < 12 ? 'am' : 'pm'}`;
   const tell = () => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
     const day = hours[['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)], h = +p.hour + p.minute / 60, open = !!day && h >= day[0] && h < day[1];
-    const holiday = ['12/24', '12/25', '12/31', '1/1'].includes(`${p.month}/${p.day}`);
+    const holiday = isHoliday();
     sign.classList.toggle('yes', open && !holiday);
     sign.textContent = holiday ? 'Holiday hours can be different, so call to check.' : open ? `Open now, until ${clock(day[1])} today.` : sign.dataset.closed;
     sign.hidden = false;
